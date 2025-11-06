@@ -1,0 +1,83 @@
+# ns.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: medical-prod
+---
+# backend-deploy.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: appointment-api
+  namespace: medical-prod
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: appointment-api
+  template:
+    metadata:
+      labels:
+        app: appointment-api
+    spec:
+      containers:
+        - name: api
+          image: ghcr.io/yourorg/appointment-api:1.2.0
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: api-config
+            - secretRef:
+                name: api-secrets
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 30
+---
+# backend-svc.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: appointment-api
+  namespace: medical-prod
+spec:
+  ports:
+    - port: 80
+      targetPort: 8080
+  selector:
+    app: appointment-api
+---
+# ingress.yaml (nginx ingress)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: medical-ingress
+  namespace: medical-prod
+  annotations:
+    kubernetes.io/ingress.class: nginx
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  tls:
+    - hosts:
+        - api.medical.example.com
+      secretName: medical-tls
+  rules:
+    - host: api.medical.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: appointment-api
+                port:
+                  number: 80
